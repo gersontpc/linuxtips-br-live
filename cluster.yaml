@@ -1,0 +1,41 @@
+# Cluster EKS de demo: Karpenter provisionando nodes Bottlerocket.
+#
+#   make cluster    # eksctl create cluster: cluster + Fargate profile + Karpenter (Helm)
+#   make prepare    # nodes Bottlerocket -> cert-manager -> lock -> Brupop
+#   (passo a passo completo em demo/README.md)
+#
+# A versão do Bottlerocket fica fixada no EC2NodeClass (demo/karpenter.yaml),
+# em uma versão ANTERIOR à mais nova, para o Brupop ter update para aplicar.
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+
+metadata:
+  name: linuxtips-bottlerocket
+  region: us-east-1
+  version: "1.37"   # ajuste para uma versão suportada no momento da live
+  tags:
+    # usado pelo EC2NodeClass para achar subnets e security group
+    karpenter.sh/discovery: linuxtips-bottlerocket
+
+iam:
+  withOIDC: true    # obrigatório para o eksctl instalar o Karpenter
+
+karpenter:
+  version: "1.15.3" # versão do chart do Karpenter (confira a compatibilidade com o Kubernetes)
+  createServiceAccount: true
+
+# Sem node group: o Karpenter roda no Fargate, e todo node EC2 do cluster é
+# Bottlerocket criado por ele (demo/karpenter.yaml).
+#
+# kube-system também vai para o Fargate para o CoreDNS subir antes de existir
+# qualquer node (o eksctl ajusta o CoreDNS para rodar no Fargate). DaemonSets
+# como aws-node e kube-proxy não rodam no Fargate: eles só aparecem nos nodes
+# Bottlerocket.
+#
+# cert-manager e Brupop ficam de fora de propósito e rodam nos nodes
+# Bottlerocket (o webhook do cert-manager usa a porta 10250, que o Fargate reserva).
+fargateProfiles:
+  - name: karpenter
+    selectors:
+      - namespace: karpenter
+      - namespace: kube-system

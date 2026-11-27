@@ -1,0 +1,73 @@
+# Nodes Bottlerocket provisionados pelo Karpenter para a demo do Brupop.
+# Aplique depois do `eksctl create cluster -f demo/cluster.yaml`.
+---
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: bottlerocket
+spec:
+  # role criada pelo eksctl: eksctl-KarpenterNodeRole-<nome do cluster>
+  role: eksctl-KarpenterNodeRole-linuxtips-bottlerocket
+  amiSelectorTerms:
+    # Versão FIXA do Bottlerocket (sem hash). A v1.70.0 já existe, então o
+    # Brupop terá update para aplicar. Com "@latest", o Karpenter trocaria os
+    # nodes por drift em vez de deixar o Brupop atualizar no lugar.
+    - alias: bottlerocket@v1.69.0
+  subnetSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: linuxtips-bottlerocket
+  securityGroupSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: linuxtips-bottlerocket
+  # Settings do Bottlerocket em TOML (mescladas com as que o Karpenter gera)
+  userData: |
+    [settings]
+    motd = "Olá, LinuxTips! Node Bottlerocket da demo."
+
+    # Trava o node na v1.69.0 (o `make lock` reforça isso via apiclient antes de
+    # instalar o Brupop). Na live, `make unlock` troca para "v1.70.0" e o Brupop atualiza.
+    # ignore-waves faz o update valer na hora, sem esperar o rollout em ondas.
+    [settings.updates]
+    version-lock = "v1.69.0"
+    ignore-waves = true
+
+    [settings.host-containers.admin]
+    enabled = false
+---
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: bottlerocket
+spec:
+  template:
+    metadata:
+      labels:
+        # sem esta label o brupop-agent não roda no node
+        bottlerocket.aws/updater-interface-version: "2.0.0"
+    spec:
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: bottlerocket
+      requirements:
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["amd64"]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["on-demand"]
+        - key: karpenter.k8s.aws/instance-category
+          operator: In
+          values: ["t", "m", "c"]
+        - key: karpenter.k8s.aws/instance-size
+          operator: In
+          values: ["medium", "large"]
+  limits:
+    cpu: "16"
+  disruption:
+    consolidationPolicy: WhenEmpty
+    consolidateAfter: 30m
+    # Durante a demo o Karpenter não remove nem troca nodes: quem mexe neles é o
+    # Brupop. Sem isso, um node vazio no meio do drain/reboot poderia ser removido.
+    budgets:
+      - nodes: "0"

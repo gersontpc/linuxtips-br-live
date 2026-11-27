@@ -1,0 +1,48 @@
+# App da demo: 3 réplicas, uma por node, para o Karpenter subir 3 nodes Bottlerocket.
+# O PodDisruptionBudget garante que o drain do Brupop tira só um pod por vez.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: linuxtips-web
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: linuxtips-web
+  template:
+    metadata:
+      labels:
+        app: linuxtips-web
+    spec:
+      nodeSelector:
+        karpenter.sh/nodepool: bottlerocket
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: linuxtips-web
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: web
+          image: public.ecr.aws/nginx/nginx:stable
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: 250m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: linuxtips-web
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: linuxtips-web
